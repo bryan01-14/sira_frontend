@@ -110,3 +110,49 @@ web, « Recentrer », retour automatique, vue d'ensemble à plat, vue selon l'é
 - Plans d'Apple règle la caméra par une altitude en mètres : convertie depuis le zoom par une approximation
   (angle de vue de 30°, `altitudeForZoom`). **Non vérifié sur un iPhone** : la carte peut paraître trop proche ou
   trop loin, à régler à l'essai.
+
+## 6. L'écran « Ton trajet » en résumé
+
+Vu sur un iPhone le 25 novembre 2026 : jusqu'à 8 lignes par étape, et le même arrêt écrit 3 fois (marcher jusqu'à
+lui, l'attendre, y monter). Ce que font les autres (aides officielles, lues le 25 novembre 2026) :
+- **Yandex Maps** (famille de Yango) : pour chaque véhicule, le premier et le dernier arrêt ; on touche le nombre
+  d'arrêts pour voir la liste complète ([aide](https://yandex.com/support/m-maps/concept/ot.html)).
+- **Yango** : le détail d'un trajet s'ouvre par « Details » ([aide](https://maps.yango.com/web-support/en/concept/rout)).
+- **Moovit** : la ligne à prendre, le temps d'attente et le nombre d'arrêts d'abord
+  ([blog](https://moovit.com/blog/navigating-with-moovit/)).
+- **Divulgation progressive** : l'essentiel d'abord, le reste à la demande
+  ([NN/g](https://www.nngroup.com/videos/progressive-disclosure/), [IxDF](https://ixdf.org/encyclopedia/progressive_disclosure.html)).
+- Pas trouvé de source pour une liste d'arrêts dépliable chez Bonjour RATP ni Google Maps.
+
+Fait le 25 novembre 2026 (`mobile/lib/route-cards.ts`, `mobile/app/route-detail.tsx`) :
+1. **Une carte par véhicule** : la ligne, la direction, « Monte à … · ≈ 5 min d'attente » (l'attente avant le
+   véhicule est rangée dans sa carte), « Descends à … », le nombre d'arrêts, la durée et le prix.
+2. **Marche et changement à pied sur une ligne** : « À pied · 6 min · 468 m », le chemin tourne par tourne au toucher.
+3. **Au toucher** : « 9 arrêts ▾ » ouvre la liste complète ; « Plus de détails ▾ » donne les heures de pointe,
+   « prépare-toi après … », les autres lignes possibles et les prix donnés par les voyageurs.
+4. La pastille « SIRA parle » se met sous la barre du haut sur cet écran (elle cachait « Ton trajet »).
+Choix de SIRA (pas de source) : l'ordre des détails, et l'heure de la carte = l'heure d'arrivée à l'arrêt.
+
+## 7. La voix de SIRA pendant le guidage : sous la carte, pas dessus
+
+Vu sur un iPhone le 25 novembre 2026 : la bulle « SIRA VOCAL » et le personnage restaient au milieu de la carte, sur
+le chemin juste devant le voyageur, et répétaient le bandeau du haut. Ce que disent les autres (lu le 25 novembre 2026) :
+- **Google Maps** : l'instruction en haut, l'heure d'arrivée et la sortie en bas
+  ([SDK Navigation](https://developers.google.com/maps/documentation/navigation/ios-sdk/controls)).
+- **Waze** : un mode « moins bavard » pour moins distraire
+  ([iClarified](https://www.iclarified.com/101447/waze-updates-app-with-less-chatty-navigation-and-new-gemini-ai-features)) ;
+  les alertes dans un panneau en bas ([autoevolution](https://www.autoevolution.com/news/google-begins-testing-new-warning-design-in-waze-navigation-app-on-android-142935.html)).
+- **Apple CarPlay** : peu de texte, lire distrait ([HIG](https://developer.apple.com/design/human-interface-guidelines/carplay.md)).
+- **NHTSA** (indicatif, pour les écrans de voiture) : coups d'œil de 2 s au plus, 12 s en tout
+  ([rapport](https://www.nhtsa.gov/sites/nhtsa.gov/files/811781.pdf)).
+
+Fait le 25 novembre 2026 (`mobile/app/navigation-active.tsx`, `stepScreenLine` dans `mobile/lib/journey-format.ts`,
+`useLastSpoken` dans `mobile/lib/voice.ts`) :
+1. Plus de bulle ni de personnage sur la carte.
+2. Ce que dit SIRA s'écrit dans la carte du bas, avec une petite tête ronde, pendant qu'elle parle puis 6 s ;
+   la toucher coupe la voix. Pour la phrase d'une étape, seulement ce que le bandeau ne dit pas (« Marche vers le
+   sud. », « Direction « Cocody Pâtisserie » ») ; en véhicule rien, le compte à rebours du bandeau le dit déjà.
+   Les alertes et réponses s'écrivent telles quelles (3 lignes au plus).
+3. Quand SIRA attend « oui » / « non », la ligne le dit.
+4. Le badge d'incident n'apparaît que s'il y a un incident confirmé.
+Choix de SIRA (pas de source) : les 6 s, la taille de la tête, cacher le badge quand tout va bien.

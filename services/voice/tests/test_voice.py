@@ -757,7 +757,74 @@ class ConversationTest(unittest.TestCase):
         planner = Planner()
         out = self.dialog(FixedNLU("confirm"), planner).ask("oui", POSITION)
         self.assertEqual(planner.calls, [])
-        self.assertEqual(out["reply_text"], "C'est noté.")
+        # Rien n'est retenu : plus de « C'est noté. », SIRA demande la destination.
+        self.assertEqual(out["reply_text"], "D'accord ! Dis-moi où tu veux aller, je te trouve le trajet.")
+
+    def test_conversation_du_stand(self):
+        # Vu le 2026-11-29 sur le site : « Mon budget est réduit » → « Tu veux aller où ? » → « Gonzaque » → « C'est noté. »
+        # → « Dis-moi comment m'y rendre ? » → « Tu veux aller où ? ». Ici « Yopou » (Yopougon à 88,7) joue « Gonzaque ».
+        planner = Planner()
+        first = self.dialog(FixedNLU("ask_cheapest", 0.95), planner).ask("Mon budget est réduit", POSITION)
+        self.assertEqual(first["reply_text"], "D'accord, je cherche le moins cher. Tu veux aller où ?")
+        guess = self.dialog(FixedNLU("confirm", 0.55), planner).ask("Yopou", POSITION, first["context"])
+        self.assertEqual(guess["reply_text"], "Je n'ai pas bien compris le lieu. Tu veux dire Yopougon ?")
+        self.assertEqual(planner.calls, [])  # rien n'est calculé avant la réponse du voyageur
+        go = self.dialog(FixedNLU("navigate_to", 0.98), planner).ask("Dis-moi comment m'y rendre ?", POSITION, guess["context"])
+        self.assertEqual(go["kind"], "journeys")
+        self.assertEqual((planner.calls[0]["destination"]["name"], planner.calls[0]["preference"]), ("Yopougon", "cheap"))
+
+    def test_le_moins_cher_garde_quand_la_destination_vient_en_phrase(self):
+        # Vu le 2026-11-30 : « j'ai pas assez d'argent » puis « je veux aller à Cocody » → taxi (« moins cher » oublié).
+        planner = Planner()
+        first = self.dialog(FixedNLU("ask_cheapest", 0.96), planner).ask("j'ai pas assez d'argent", POSITION)
+        self.dialog(FakeNLU(), planner).ask("je veux aller au plato", POSITION, first["context"])
+        self.assertEqual((planner.calls[-1]["destination"]["name"], planner.calls[-1]["preference"]), ("Plateau", "cheap"))
+
+    def test_etat_du_trafic_reconnu_par_ses_mots(self):
+        # Vu le 2026-11-30 : classé hors sujet à 0,20 → « Je suis SIRA, je t'aide pour tes déplacements ».
+        from services.voice.app.dialog import OTHER_REPLIES
+        out = self.dialog(FixedNLU("out_of_scope", 0.2)).ask("donne moi l'état du trafic ? si je dois sortir", POSITION)
+        self.assertEqual(out["reply_text"], OTHER_REPLIES["traffic_status"])
+        signal = self.dialog(FixedNLU("report_incident", 0.9)).understand("il y a un bouchon, je veux signaler")
+        self.assertEqual(signal.intent, "report_incident")  # un signalement garde son intention
+
+    def test_lieu_propose_oui_ou_non(self):
+        planner = Planner()
+        first = self.dialog(FixedNLU("ask_cheapest", 0.95), planner).ask("le moins cher", POSITION)
+        guess = self.dialog(FixedNLU("confirm", 0.55), planner).ask("Yopou", POSITION, first["context"])
+        no = self.dialog(FixedNLU("deny"), planner).ask("non", POSITION, guess["context"])
+        self.assertIsNone(no["context"]["pending_request"]["destination"])  # le lieu proposé est oublié…
+        self.assertEqual(no["context"]["pending_request"]["preference"], "cheap")  # … le « moins cher » est gardé
+        self.dialog(FixedNLU("confirm"), planner).ask("oui", POSITION, guess["context"])
+        self.assertEqual(planner.calls[0]["destination"]["name"], "Yopougon")
+
+    def test_lieu_inconnu_on_redemande_sans_perdre_la_demande(self):
+        planner = Planner()
+        first = self.dialog(FixedNLU("ask_cheapest", 0.95), planner).ask("le moins cher", POSITION)
+        out = self.dialog(FixedNLU("confirm", 0.55), planner).ask("Bidule", POSITION, first["context"])
+        self.assertIn("je ne connais pas « Bidule »", out["reply_text"])
+        self.assertEqual(out["context"]["pending_request"]["preference"], "cheap")
+        self.assertEqual(planner.calls, [])
+
+    def test_lieu_presque_sur_sans_position_on_demande_le_depart(self):
+        planner = Planner()
+        first = self.dialog(FixedNLU("navigate_to"), planner).ask("je veux un trajet")  # ni lieu ni position
+        sure = self.dialog(FixedNLU("confirm", 0.55), planner).ask("Siporé", None, first["context"])  # Siporex à 91,7
+        self.assertEqual(sure["reply_text"], "D'accord, pour aller à Siporex. D'où est-ce que tu pars ?")
+        self.assertEqual(sure["context"]["pending_request"]["destination"]["name"], "Siporex")
+        self.assertEqual(planner.calls, [])
+
+    def test_la_nuit_seul_le_taxi_est_explique(self):
+        from datetime import datetime, timezone
+        from services.voice.app.dialog import NIGHT_ONLY_TAXI, describe_journeys
+        taxi = {"journeys": [{"id": "t", "price": 6100, "duration": 44, "legs": [{"mode": "wait"}, {"mode": "taxi"}]}]}
+        bus = {"journeys": [{"id": "b", "price": 200, "duration": 50, "legs": [{"mode": "walk"}, {"mode": "sotra"}]}]}
+        request = {"destination": {"name": "Gonzagueville"}, "preference": "cheap"}
+        night, day = datetime(2026, 11, 30, 23, tzinfo=timezone.utc), datetime(2026, 11, 30, 10, tzinfo=timezone.utc)
+        self.assertIn(NIGHT_ONLY_TAXI, describe_journeys(taxi, request, "ask_cheapest", night))
+        self.assertNotIn("À cette heure", describe_journeys(taxi, request, "ask_cheapest", day))  # le jour : pas d'excuse
+        self.assertNotIn("À cette heure", describe_journeys(bus, request, "ask_cheapest", night))  # un bus roule encore
+        self.assertIn(NIGHT_ONLY_TAXI, describe_journeys(taxi, dict(request, departureAt="2026-11-30T23:30:00Z"), "ask_cheapest", day))  # l'heure de départ choisie compte, pas l'heure de la question
 
     def test_reponse_a_d_ou_tu_pars(self):
         planner = Planner()
@@ -879,6 +946,12 @@ class FaqDialogTest(unittest.TestCase):
         live = live or FakeLive()
         trips = TripAnswers(resolver, planner, live.impact, live.reports, now=lambda: NOW)
         return VoiceDialog(nlu, resolver, PLACE_THRESHOLD, PLACE_MARGIN, 0.5, planner, KNOWLEDGE, trips)
+
+    def test_politesse_ca_va(self):
+        # Vu le 2026-11-29 : « Je vais bien et toi » → « Pardon, je n'ai pas compris ».
+        for said in ("Je vais bien et toi", "Je vais bien etoi", "ça va et toi ?"):
+            out = self.dialog(FixedNLU("out_of_scope", 0.18)).ask(said, POSITION)
+            self.assertEqual((out["sources"], out["reply_text"]), (["echanges.ca-va"], "Ça va bien, merci ! On va où aujourd'hui ?"), said)
 
     def test_question_de_faq(self):
         planner = Planner()

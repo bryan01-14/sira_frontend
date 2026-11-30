@@ -191,6 +191,58 @@ class VerificationTest(unittest.TestCase):
         self.assertTrue(reply["companion"]["composed"], reply["companion"])
         self.assertEqual(reply["reply_text"], good_text)
 
+    def test_reformule_seulement_les_reponses_sures(self):
+        # Mesuré le 2026-11-30 : sans fiche qui réponde, les petits modèles inventent (« Oui, … Orange Money »).
+        llm = WritingLLM("Le coulé, c'est l'option la moins chère.")
+        c, _, _ = companion(llm=llm, compose=True)
+        c.chat("C'est quoi le coulé ?", position=POSITION)  # fiche identique à la question : reformulée
+        self.assertEqual(len(llm.calls), 1)
+        self.assertNotIn("[", llm.calls[0])  # faits sans étiquettes de source : les petits modèles les recopiaient
+        c.chat("je peux payer avec Orange Money ?", position=POSITION)  # aucune fiche : le LLM n'est pas appelé
+        self.assertEqual(len(llm.calls), 1)
+
+    def test_empathie_et_relance_gardees_autour_de_la_reformulation(self):
+        c, _, _ = companion(llm=WritingLLM("Je te conseille le gbaka pour aller à Plateau : 400 francs et 42 minutes."), compose=True)
+        reply = c.chat("je suis fatigué, je vais au Plateau", position=POSITION)
+        self.assertTrue(reply["companion"]["composed"], reply["companion"])
+        self.assertGreater(reply["reply_text"].index("Je te conseille"), 0)  # l'empathie d'abord
+        self.assertTrue(reply["reply_text"].rstrip().endswith("?"))  # la relance ensuite
+
+    def test_reformulation_sans_le_prix_refusee(self):
+        # Vu le 2026-11-30 : « Le moins cher est le bus SOTRA 211, 81 minutes… » sans le prix.
+        c, _, _ = companion(llm=WritingLLM("Je te conseille le gbaka pour aller à Plateau, 42 minutes."), compose=True)
+        reply = c.chat("je vais au Plateau", position=POSITION)
+        self.assertFalse(reply["companion"]["composed"])
+        self.assertIn("prix oublié", reply["companion"]["rejected"])
+        self.assertIn("400 francs", reply["reply_text"])
+
+
+class SuiteDeTrajetTest(unittest.TestCase):
+    """Après un trajet, la question suivante (vu le 2026-11-30 sur le site)."""
+
+    def chat_after_trip(self, nlu_intent, text, confidence=0.91):
+        resolver = PlaceResolver(FIXTURES / "gazetteer_test.json")
+        planner, live = Planner(), FakeLive()
+        trips = TripAnswers(resolver, planner, live.impact, live.reports)
+        first = Companion(VoiceDialog(FakeNLU(), resolver, PLACE_THRESHOLD, PLACE_MARGIN, 0.5, planner, Knowledge(), trips))
+        trip = first.chat("je vais au Plateau", position=POSITION)
+        class Fixed:
+            def predict(self, said):
+                return nlu_intent, confidence, []
+        then = Companion(VoiceDialog(Fixed(), resolver, PLACE_THRESHOLD, PLACE_MARGIN, 0.5, planner, Knowledge(), trips))
+        return then.chat(text, position=POSITION, context=trip["context"]), planner
+
+    def test_question_de_la_faq_n_est_pas_une_suite_de_trajet(self):
+        # « Différence entre gbaka et wôrô ? » (ask_mode à 0,91) relançait le trajet vers Cocody.
+        reply, planner = self.chat_after_trip("ask_mode", "C'est quoi le coulé ?")
+        self.assertIn("categories.coule", reply["sources"])
+        self.assertEqual(len(planner.calls), 1)  # pas de nouveau calcul
+
+    def test_etat_du_trafic_sur_la_destination_en_cours(self):
+        reply, _ = self.chat_after_trip("out_of_scope", "donne moi l'état du trafic ? si je dois sortir", 0.2)
+        self.assertIn("Plateau", reply["reply_text"])
+        self.assertNotIn("Je suis SIRA", reply["reply_text"])
+
 
 class ApiCompagnonTest(unittest.TestCase):
     def test_chat_et_chat_en_direct(self):
