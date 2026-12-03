@@ -77,13 +77,16 @@ export type JourneysResponse = {
   rejected?: unknown[];
 };
 
-export type PlaceResult = { title: string; subtitle: string; coordinates: Coordinates };
+// approximate: found despite a spelling mistake (« gonzaque » → Gonzagueville), never picked without the traveller.
+export type PlaceResult = { title: string; subtitle: string; coordinates: Coordinates; approximate?: boolean };
 
 export type TrafficReport = {
   id: string; type: string; title: string; description: string | null; location: string;
   lat: number; lon: number; severity: 'low' | 'medium' | 'high';
   status: 'reported' | 'confirmed' | 'reliable' | 'expired' | 'resolved';
   confirmations: number; contests: number; createdAt: string; expiresAt: string;
+  // Photos added by the author (0 for reports sent before photos existed).
+  photos?: number;
 };
 
 export type ReportImpact = {
@@ -156,12 +159,13 @@ export async function apiJson<T>(path: string, init: RequestInit & { timeoutMs?:
 
 export async function searchPlaces(query: string): Promise<PlaceResult[]> {
   if (query.trim().length < 3) return [];
-  const data = await apiJson<{ features?: Array<{ geometry: { coordinates: [number, number] }; properties: Record<string, string> }> }>(
+  const data = await apiJson<{ features?: Array<{ geometry: { coordinates: [number, number] }; properties: Record<string, string> & { sira_approximate?: boolean } }> }>(
     `/mobility/search?q=${encodeURIComponent(query.trim())}`, { timeoutMs: 8_000 });
   return (data.features ?? []).map((feature) => ({
     title: feature.properties.name || feature.properties.street || query.trim(),
     subtitle: [feature.properties.district, feature.properties.city].filter(Boolean).join(', ') || 'Abidjan',
     coordinates: { longitude: feature.geometry.coordinates[0], latitude: feature.geometry.coordinates[1] },
+    approximate: feature.properties.sira_approximate === true,
   }));
 }
 
@@ -193,6 +197,12 @@ export const listReports = () => apiJson<TrafficReport[]>('/reports');
 // Reporting and voting need a signed-in traveller: the server counts one account once.
 export const createReport = (input: { type: string; lat: number; lon: number; location: string; description?: string }) =>
   apiJson<TrafficReport>('/reports', { method: 'POST', body: JSON.stringify(input) });
+// One photo of a report just sent (JPEG, its author only); 60 s for a slow mobile network.
+export const addReportPhoto = (id: string, photo: Blob | File) =>
+  apiJson<TrafficReport>(`/reports/${encodeURIComponent(id)}/photos`, {
+    method: 'POST', body: photo as unknown as BodyInit, headers: { 'content-type': 'image/jpeg' }, timeoutMs: 60_000,
+  });
+export const reportPhotoUrl = (id: string, index: number) => `${apiBaseUrl()}/reports/${encodeURIComponent(id)}/photos/${index}`;
 export const voteReport = (id: string, kind: 'confirm' | 'contest') =>
   apiJson<TrafficReport>(`/reports/${encodeURIComponent(id)}/${kind}`, { method: 'POST' });
 export const journeyImpact = (legs: ApiLeg[]) =>

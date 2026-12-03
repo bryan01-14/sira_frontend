@@ -18,13 +18,15 @@ import { ACCOUNT_LINKS } from '@/lib/account-links';
 import { ProfilePhotoModal } from '@/components/profile-photo-modal';
 import { CustomBottomTabBar, useTabBarSpace } from '@/components/custom-bottom-tab-bar';
 import { useSession } from '@/lib/session';
+import { startInstall, useInstall } from '@/lib/install-app';
 
 interface MenuItem {
   id: string;
   title: string;
   iconName: keyof typeof Ionicons.glyphMap;
-  isDestructive?: boolean;
   onPress?: () => void;
+  // « Installer SIRA »: orange circle and « nouveau », to stand out from the other lines.
+  isNew?: boolean;
 }
 
 export default function ProfileScreen() {
@@ -32,14 +34,16 @@ export default function ProfileScreen() {
   const tabBarSpace = useTabBarSpace();
   const account = useSession()?.user;
   const router = useRouter();
+  const install = useInstall();
 
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   // Camera, photos or an avatar: handled by the « Photo de profil » window itself.
   const [showProfilePhotoModal, setShowProfilePhotoModal] = useState(false);
 
-  // The same pages as the side menu (lib/account-links.ts), then the account itself:
-  // signing out, and deleting it (here only, confirmed first).
+  // The same pages as the side menu (lib/account-links.ts), then the account itself. A guest has
+  // no account to leave or delete: only « Se connecter ». Signed in: « Se déconnecter », and
+  // « Supprimer mon compte » as a small link at the bottom (also in Confidentialité, confirmed first).
   const menuItems: MenuItem[] = [
     ...ACCOUNT_LINKS.flat().map((link) => ({
       id: link.id,
@@ -47,19 +51,11 @@ export default function ProfileScreen() {
       iconName: link.icon,
       onPress: () => router.push(link.href),
     })),
-    {
-      id: 'logout',
-      title: 'Se déconnecter',
-      iconName: 'log-out-outline',
-      onPress: () => setShowLogoutModal(true),
-    },
-    {
-      id: 'delete',
-      title: 'Supprimer mon compte',
-      iconName: 'trash',
-      isDestructive: true,
-      onPress: () => setShowDeleteModal(true),
-    },
+    // The web app on the home screen (gone once installed, never in the store app).
+    ...(install.available ? [{ id: 'install', title: 'Installer SIRA', iconName: 'download-outline' as const, isNew: true, onPress: () => void startInstall() }] : []),
+    account
+      ? { id: 'logout', title: 'Se déconnecter', iconName: 'log-out-outline', onPress: () => setShowLogoutModal(true) }
+      : { id: 'login', title: 'Se connecter', iconName: 'log-in-outline', onPress: () => router.push('/login') },
   ];
 
   return (
@@ -109,53 +105,44 @@ export default function ProfileScreen() {
 
           {/* Menu Items List */}
           <View style={styles.menuContainer}>
-            {menuItems.map((item) => {
-              const isDestructive = item.isDestructive;
+            {menuItems.map((item) => (
+              <TouchableOpacity
+                key={item.id}
+                style={styles.menuRow}
+                onPress={item.onPress}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+              >
+                {/* Left Icon Badge */}
+                <View style={[styles.iconCircle, item.isNew ? styles.newIconCircle : styles.defaultIconCircle]}>
+                  <Ionicons name={item.iconName} size={20} color={item.isNew ? '#FFFFFF' : '#F26522'} />
+                </View>
 
-              return (
-                <TouchableOpacity
-                  key={item.id}
-                  style={styles.menuRow}
-                  onPress={item.onPress}
-                  activeOpacity={0.7}
-                >
-                  {/* Left Icon Badge */}
-                  <View
-                    style={[
-                      styles.iconCircle,
-                      isDestructive ? styles.destructiveIconCircle : styles.defaultIconCircle,
-                    ]}
-                  >
-                    <Ionicons
-                      name={item.iconName}
-                      size={20}
-                      color={isDestructive ? '#FFFFFF' : '#F26522'}
-                    />
-                  </View>
+                {/* Title */}
+                <Text style={styles.menuTitle}>{item.title}</Text>
+                {item.isNew && <Text style={styles.newTag}>nouveau</Text>}
 
-                  {/* Title */}
-                  <Text
-                    style={[
-                      styles.menuTitle,
-                      isDestructive && styles.destructiveText,
-                    ]}
-                  >
-                    {item.title}
-                  </Text>
-
-                  {/* Right Orange/Red Chevron Circle */}
-                  <View
-                    style={[
-                      styles.actionChevron,
-                      isDestructive ? styles.destructiveActionChevron : styles.defaultActionChevron,
-                    ]}
-                  >
-                    <Ionicons name="chevron-forward" size={14} color="#FFFFFF" />
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
+                {/* Right Orange Chevron Circle */}
+                <View style={[styles.actionChevron, styles.defaultActionChevron]}>
+                  <Ionicons name="chevron-forward" size={14} color="#FFFFFF" />
+                </View>
+              </TouchableOpacity>
+            ))}
           </View>
+
+          {/* Deleting the account: there, but out of the way of a careless thumb (confirmed first). */}
+          {account && (
+            <TouchableOpacity
+              style={styles.deleteLink}
+              onPress={() => setShowDeleteModal(true)}
+              activeOpacity={0.7}
+              hitSlop={{ top: 8, bottom: 8, left: 12, right: 12 }}
+              accessibilityRole="button"
+            >
+              <Ionicons name="trash-outline" size={14} color="#F26522" />
+              <Text style={styles.deleteLinkText}>Supprimer mon compte</Text>
+            </TouchableOpacity>
+          )}
 
           {/* SolveGrid Branding Footer */}
           <View style={styles.brandingFooter}>
@@ -296,17 +283,20 @@ const styles = StyleSheet.create({
   defaultIconCircle: {
     backgroundColor: '#1A1A1A',
   },
-  destructiveIconCircle: {
-    backgroundColor: '#E53E3E',
+  newIconCircle: {
+    backgroundColor: '#F26522',
+  },
+  newTag: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#F26522',
+    marginRight: 10,
   },
   menuTitle: {
     flex: 1,
     fontSize: 17,
     fontWeight: '700',
     color: '#FFFFFF',
-  },
-  destructiveText: {
-    color: '#FF3333',
   },
   actionChevron: {
     width: 26,
@@ -318,13 +308,23 @@ const styles = StyleSheet.create({
   defaultActionChevron: {
     backgroundColor: '#F26522',
   },
-  destructiveActionChevron: {
-    backgroundColor: '#E53E3E',
+  deleteLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 28,
+    paddingVertical: 6,
+  },
+  deleteLinkText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#F26522',
+    textDecorationLine: 'underline',
   },
   brandingFooter: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 48,
+    marginTop: 36,
     marginBottom: 16,
   },
   brandingBy: {
