@@ -21,6 +21,7 @@ const NOT_KEPT: { icon: Icon; title: string; text: string }[] = [
   { icon: 'bookmark', title: 'Tes lieux (Maison, Travail…)', text: "Ils restent sur ton téléphone. Ils partent seulement avec une question à SIRA, pour la comprendre, et ne sont pas gardés." },
   { icon: 'chatbubble-ellipses', title: 'Tes codes SMS', text: 'Ils sont effacés au bout de 24 heures.' },
   { icon: 'warning', title: 'Tes signalements', text: "Ils sont anonymes, visibles par tous les voyageurs, et disparaissent après quelques heures. N'y écris ni nom ni numéro de téléphone." },
+  { icon: 'storefront', title: 'Les lieux que tu signales', text: "Ton avis et tes photos s'affichent sans ton nom, et les photos perdent leur position GPS. Un lieu que personne ne confirme pendant 30 jours s'efface avec ses photos ; un commerçant peut demander à être retiré." },
 ];
 
 const formatDate = (iso: string) => {
@@ -76,6 +77,7 @@ export default function PrivacyScreen() {
             </View>
           ))}
         </View>
+        <Text style={styles.note}>Avec chaque prix, SIRA garde la ligne, l&apos;arrêt de montée et l&apos;arrêt de descente prévus, l&apos;heure, le prix annoncé, les incidents signalés et si tu as payé en une ou deux fois, pour apprendre les vrais prix. Jamais ta position GPS.</Text>
         <Text style={styles.note}>C&apos;est tout ce que SIRA enregistre pour ton compte.</Text>
 
         <Text style={styles.section}>Ce que SIRA ne garde pas</Text>
